@@ -76,7 +76,7 @@ Full reference with parameters, return values and examples: `docs/countries/READ
 
 ## Dependency constraints (important)
 
-This package ships dual CJS + ESM and depends on `@brmorillo/utils` at runtime, so **every runtime dependency must provide a CJS (`require`) build**. An ESM-only dependency breaks `require('@brmorillo/global-locations')` consumers and the build.
+This package has **zero runtime dependencies** (it used to depend on `@brmorillo/utils`; it was removed because it pulled AWS SDK, axios, loggers etc. into consumers for 5 trivial helpers, now native code in `countries.service.ts`). Keep it that way: prefer a few lines of native code over a new dependency. If one is ever unavoidable, it **must provide a CJS (`require`) build**. An ESM-only dependency breaks `require('@brmorillo/global-locations')` consumers and the build.
 
 - Pin every dependency to an **exact** version (no `^` / `~`).
 - Before bumping a runtime dependency major, check its `package.json` `exports` has a `require`/`node.require` entry, then re-run the external consumer smoke (below).

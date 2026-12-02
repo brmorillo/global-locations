@@ -222,12 +222,12 @@ consumer smoke test.
 ## Dependency policy
 
 All runtime and development dependencies are pinned to **exact versions** (no `^`, `~`, or
-`latest`) for fully reproducible installs. The single runtime dependency is
-[`@brmorillo/utils`](https://www.npmjs.com/package/@brmorillo/utils).
+`latest`) for fully reproducible installs. The package has **zero runtime dependencies**:
+the published build is self-contained (no network, filesystem, shell or environment access),
+which keeps the supply-chain surface to this repository's own code.
 
-Because the package ships dual CJS + ESM, every runtime dependency must provide a CommonJS
-(`require`) build. Before bumping a runtime dependency major, verify it still ships one and
-re-run the consumer smoke test:
+If a runtime dependency is ever added, it must provide a CommonJS (`require`) build, because
+the package ships dual CJS + ESM. Verify it and re-run the consumer smoke test:
 
 ```bash
 node -p "Object.keys(require('<package>/package.json').exports)"   # must include 'require'

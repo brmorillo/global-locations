@@ -1,6 +1,29 @@
 import { countriesData } from '../data';
 import { City, Country, State } from './countries.interface';
-import { ArrayUtils, ObjectUtils, StringUtils } from '@brmorillo/utils';
+
+/**
+ * Returns the first item whose `key` equals `value` (strict equality).
+ * An `undefined` value matches any item (same semantics as the previous
+ * `ArrayUtils.findSubset` from `@brmorillo/utils`).
+ */
+function findBy<T>(
+  array: T[],
+  key: PropertyKey,
+  value: unknown,
+): T | undefined {
+  return array.find(
+    (item) =>
+      value === undefined ||
+      (item as Record<PropertyKey, unknown>)[key] === value,
+  );
+}
+
+/** Returns a shallow copy of `country` with `states` set to `undefined`. */
+function withoutStates(country: Country): Country {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { states, ...rest } = country;
+  return { ...rest, states: undefined };
+}
 
 /**
  * Class that provides methods to access and manipulate global location data
@@ -29,11 +52,7 @@ export class Countries {
     if (property === undefined || value === undefined || value === null)
       return undefined;
 
-    // Using ArrayUtils.findSubset to find a country where the property matches the value
-    const result = ArrayUtils.findSubset({
-      array: this.countries,
-      subset: { [property]: value },
-    });
+    const result = findBy(this.countries, property, value);
 
     // Ensure we return undefined instead of null for consistency with tests
     return result || undefined;
@@ -48,8 +67,7 @@ export class Countries {
    * const allCountries = Countries.getAllCountriesAndData();
    */
   public static getAllCountriesAndData(): Country[] {
-    // Using ObjectUtils.deepClone to return a deep copy of the countries array
-    return ObjectUtils.deepClone({ obj: this.countries });
+    return structuredClone(this.countries);
   }
 
   /**
@@ -63,11 +81,12 @@ export class Countries {
   public static getAllCountries(): (Omit<Country, 'states'> & {
     states: undefined;
   })[] {
-    // Using ObjectUtils.omit to remove the states property from each country
-    return this.countries.map((country) => ({
-      ...ObjectUtils.omit({ obj: country, keys: ['states'] }),
-      states: undefined,
-    }));
+    return this.countries.map(
+      (country) =>
+        withoutStates(country) as Omit<Country, 'states'> & {
+          states: undefined;
+        },
+    );
   }
 
   /**
@@ -102,14 +121,9 @@ export class Countries {
 
     if (selectStates) {
       // Return a deep clone of the country to avoid modifying the original data
-      return ObjectUtils.deepClone({ obj: country });
+      return structuredClone(country);
     } else {
-      // Using ObjectUtils.omit to remove the states property
-      const countryWithoutStates = ObjectUtils.omit({
-        obj: country,
-        keys: ['states'],
-      });
-      return { ...countryWithoutStates, states: undefined };
+      return withoutStates(country);
     }
   }
 
@@ -122,7 +136,6 @@ export class Countries {
    * const allStates = Countries.getAllStates();
    */
   public static getAllStates(): State[] {
-    // Using ArrayUtils.flatten to flatten the array of states from all countries
     return this.countries.flatMap((country) => country.states || []);
   }
 
@@ -144,7 +157,7 @@ export class Countries {
 
     if (country && 'states' in country) {
       // Return a deep clone of the states array to avoid modifying the original data
-      return ObjectUtils.deepClone({ obj: country.states });
+      return structuredClone(country.states);
     }
 
     return undefined;
@@ -175,12 +188,8 @@ export class Countries {
   }): State | undefined {
     const statesList = this.getStatesByCountryId(countryId);
 
-    // Using ArrayUtils.findSubset to find a state where the property matches the value
     const result = statesList
-      ? ArrayUtils.findSubset({
-          array: statesList,
-          subset: { [params.property]: params.value },
-        })
+      ? findBy(statesList, params.property, params.value)
       : undefined;
 
     // Ensure we return undefined instead of null for consistency with tests
@@ -216,7 +225,6 @@ export class Countries {
 
     if (!country || !('states' in country)) return false;
 
-    // Using ArrayUtils.findSubset to check if any state has the matching ID
     return (country.states ?? []).some((state) => state.id === Number(stateId));
   }
 
@@ -233,13 +241,8 @@ export class Countries {
   public static getAllCities({ countryId }: { countryId: string }): string[] {
     const statesList = this.getStatesByCountryId(countryId);
 
-    // Using ArrayUtils.flatten to flatten the array of city names from all states
     return statesList
-      ? ArrayUtils.flatten({
-          array: statesList.map((state) =>
-            state.cities.map((city) => city.name),
-          ),
-        })
+      ? statesList.flatMap((state) => state.cities.map((city) => city.name))
       : [];
   }
 
@@ -266,12 +269,8 @@ export class Countries {
   }): string[] {
     const statesList = this.getStatesByCountryId(countryId);
 
-    // Using ArrayUtils.findSubset to find the state with the matching ID
     const state = statesList
-      ? ArrayUtils.findSubset({
-          array: statesList,
-          subset: { id: Number(stateId) },
-        })
+      ? findBy(statesList, 'id', Number(stateId))
       : undefined;
 
     return state?.cities.map((city) => city.name) ?? [];
@@ -306,12 +305,8 @@ export class Countries {
   }): string | undefined {
     const statesList = this.getStatesByCountryId(countryId);
 
-    // Using ArrayUtils.findSubset to find the state with the matching ID
     const state = statesList
-      ? ArrayUtils.findSubset({
-          array: statesList,
-          subset: { id: Number(stateId) },
-        })
+      ? findBy(statesList, 'id', Number(stateId))
       : undefined;
 
     if (!state) return undefined;
@@ -324,11 +319,7 @@ export class Countries {
       return city?.name;
     }
 
-    // Using ArrayUtils.findSubset to find the city with the matching property
-    const city = ArrayUtils.findSubset({
-      array: state.cities,
-      subset: { [params.property]: params.value },
-    });
+    const city = findBy(state.cities, params.property, params.value);
 
     return city?.name;
   }
@@ -377,13 +368,7 @@ export class Countries {
         state.cities.forEach((city) => {
           const cityName = caseSensitive ? city.name : city.name.toLowerCase();
 
-          // Using StringUtils.countOccurrences to check if the city name contains the search term
-          if (
-            StringUtils.countOccurrences({
-              input: cityName,
-              substring: searchTerm,
-            }) > 0
-          ) {
+          if (searchTerm !== '' && cityName.includes(searchTerm)) {
             results.push({ city, state, country });
           }
         });
@@ -407,21 +392,16 @@ export class Countries {
     continent: string,
     includeStates: boolean = false,
   ): Country[] {
-    // Using ArrayUtils.findSubset with a custom comparison function for case-insensitive matching
     const countries = this.countries.filter(
       (country) => country.continent.toLowerCase() === continent.toLowerCase(),
     );
 
     if (!includeStates) {
-      // Using ObjectUtils.omit to remove the states property from each country
-      return countries.map((country) => ({
-        ...ObjectUtils.omit({ obj: country, keys: ['states'] }),
-        states: undefined,
-      })) as unknown as Country[];
+      return countries.map(withoutStates);
     }
 
     // Return deep clones of the countries to avoid modifying the original data
-    return ObjectUtils.deepClone({ obj: countries });
+    return structuredClone(countries);
   }
 
   /**
@@ -445,14 +425,10 @@ export class Countries {
     );
 
     if (!includeStates) {
-      // Using ObjectUtils.omit to remove the states property from each country
-      return countries.map((country) => ({
-        ...ObjectUtils.omit({ obj: country, keys: ['states'] }),
-        states: undefined,
-      })) as unknown as Country[];
+      return countries.map(withoutStates);
     }
 
     // Return deep clones of the countries to avoid modifying the original data
-    return ObjectUtils.deepClone({ obj: countries });
+    return structuredClone(countries);
   }
 }

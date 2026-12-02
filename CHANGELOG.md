@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [5.0.3](https://github.com/brmorillo/global-locations/compare/v5.0.2...v5.0.3) (2026-12-02)
+
+### Bug Fixes
+
+* **security:** remove the `@brmorillo/utils` runtime dependency. The package now has zero runtime dependencies: the 5 helpers it used are native code, so consumers no longer install axios, the AWS SDK, loggers and their transitive packages (clears Socket "network access" / "filesystem access" supply-chain alerts). Public API unchanged.
+
 ## [5.0.2](https://github.com/brmorillo/global-locations/compare/v5.0.1...v5.0.2) (2026-12-02)
 
 ### Bug Fixes
