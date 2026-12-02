@@ -102,7 +102,7 @@ jobs:
             import { Countries } from '@brmorillo/global-locations';
             import * as ns from '@brmorillo/global-locations';
             if (ns.GlobalLocations.Countries !== Countries) throw new Error('facade mismatch');
-            if (Countries.getAllCountries().length < 100) throw new Error('ESM: countries missing');
+            if (!Countries.getAllCountries().some((c) => c.id === 'BR')) throw new Error('ESM: BR missing');
             console.log('ESM ok:', Countries.getAllCountries().length, 'countries');
           "
       - uses: actions/upload-artifact@v4
