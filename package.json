@@ -1,6 +1,6 @@
 {
   "name": "@brmorillo/global-locations",
-  "version": "5.0.1",
+  "version": "5.0.2",
   "description": "Production-ready library for global location data — countries, states and cities behind one type-safe API. Dual CJS + ESM build.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -49,25 +49,30 @@
     "@brmorillo/utils": "14.1.1"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.0.2",
-    "@commitlint/config-conventional": "21.0.2",
-    "@typescript-eslint/eslint-plugin": "8.61.1",
-    "@typescript-eslint/parser": "8.61.1",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "@types/jest": "30.0.0",
-    "commit-and-tag-version": "12.7.3",
+    "@typescript-eslint/eslint-plugin": "8.74.0",
+    "@typescript-eslint/parser": "8.74.0",
+    "commit-and-tag-version": "13.5.0",
     "commitizen": "4.3.2",
     "cross-env": "10.1.0",
     "cz-conventional-changelog": "3.3.0",
-    "eslint": "10.5.0",
-    "eslint-config-prettier": "10.1.8",
-    "eslint-plugin-prettier": "5.5.6",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "eslint-plugin-prettier": "5.5.7",
     "husky": "9.1.7",
-    "jest": "30.4.2",
-    "lint-staged": "17.0.7",
-    "prettier": "3.8.4",
-    "ts-jest": "29.4.11",
-    "tsup": "8.5.1",
+    "jest": "30.5.2",
+    "lint-staged": "17.6.3",
+    "prettier": "3.10.1",
+    "ts-jest": "29.4.15",
+    "tsup": "9.0.0",
     "typescript": "6.0.3"
+  },
+  "overrides": {
+    "axios": "1.21.1",
+    "follow-redirects": "1.16.3",
+    "form-data": "4.0.6"
   },
   "lint-staged": {
     "*.ts": [

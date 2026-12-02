@@ -1,82 +1,174 @@
 name: Release
 
-# When a release lands on main (the PR's "chore(release): vX.Y.Z" bump is merged),
-# tag the commit, publish to npm, and create a GitHub release.
+# On every push to main: run the full quality gate (type-check, lint, format,
+# unit + integration tests with coverage), the security gate (gitleaks +
+# dependency audit), build and verify the npm tarball (CJS + ESM consumer
+# smoke), and only then publish to npm if package.json's version is not on
+# the registry yet. Tag + GitHub release are created after a successful publish.
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  id-token: write # npm provenance
+  contents: read
 
 jobs:
-  release:
+  quality:
+    name: Quality (types, lint, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Type-check
+        run: bun run type-check
+      - name: Lint
+        run: bun run lint:ci
+      - name: Format check
+        run: bun run format:check
+      - name: Test (unit + integration, coverage gate)
+        run: bun run test:ci
+
+  security:
+    name: Security (secrets + dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Dependency audit (production deps, high+)
+        run: bun audit --prod --audit-level=high
+      - name: Gitleaks secret scan
+        run: |
+          set -euo pipefail
+          ver="$(curl -sSfL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            https://api.github.com/repos/gitleaks/gitleaks/releases/latest \
+            | grep -oE '"tag_name": "v[^"]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          echo "Using gitleaks v${ver}"
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" \
+            | tar -xz gitleaks
+          ./gitleaks detect --source . --no-git --config .gitleaks.toml --redact --verbose --no-banner
+
+  package:
+    name: Build and verify npm tarball
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Build (CJS + ESM + d.ts)
+        run: bun run build
+      - name: Pack
+        run: npm pack
+      - name: Check tarball contents
+        run: |
+          set -euo pipefail
+          tar -tzf brmorillo-global-locations-*.tgz | tee files.txt
+          for f in package/dist/index.js package/dist/index.mjs package/dist/index.d.ts; do
+            grep -qx "$f" files.txt || { echo "missing $f"; exit 1; }
+          done
+          if grep -E '\.map$|^package/(src|tests)/' files.txt; then
+            echo "unexpected files in tarball"; exit 1
+          fi
+      - name: Consumer smoke test (require + import)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
+          npm init -y >/dev/null
+          npm install "$GITHUB_WORKSPACE"/brmorillo-global-locations-*.tgz
+          node -e "
+            const { GlobalLocations, Countries } = require('@brmorillo/global-locations');
+            if (GlobalLocations.Countries !== Countries) throw new Error('facade mismatch');
+            const br = Countries.getCountryBy({ property: 'id', value: 'BR', selectStates: true });
+            if (!br || !br.states.length) throw new Error('CJS: BR not found');
+            console.log('CJS ok:', br.name, br.states.length, 'states');
+          "
+          node --input-type=module -e "
+            import { Countries } from '@brmorillo/global-locations';
+            import * as ns from '@brmorillo/global-locations';
+            if (ns.GlobalLocations.Countries !== Countries) throw new Error('facade mismatch');
+            if (Countries.getAllCountries().length < 100) throw new Error('ESM: countries missing');
+            console.log('ESM ok:', Countries.getAllCountries().length, 'countries');
+          "
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarball
+          path: brmorillo-global-locations-*.tgz
+          retention-days: 7
+
+  publish:
+    name: Publish to npm
+    needs: [quality, security, package]
     runs-on: ubuntu-latest
     environment: Production
+    permissions:
+      contents: write
+      id-token: write # npm provenance
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           fetch-tags: true
-
-      - name: Read version from package.json
-        id: pkg
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Check whether this version is already tagged
-        id: tag
-        run: |
-          if git rev-parse "v${{ steps.pkg.outputs.version }}" >/dev/null 2>&1; then
-            echo "Tag v${{ steps.pkg.outputs.version }} already exists — nothing to release."
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Set up bun
-        if: steps.tag.outputs.exists == 'false'
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Set up Node (for npm publish auth)
-        if: steps.tag.outputs.exists == 'false'
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Install dependencies
-        if: steps.tag.outputs.exists == 'false'
-        run: bun install --frozen-lockfile
-
-      - name: Build
-        if: steps.tag.outputs.exists == 'false'
-        run: bun run build
-
-      - name: Create and push the tag
-        if: steps.tag.outputs.exists == 'false'
+      - name: Check whether this version is already on npm
+        id: check
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "v${{ steps.pkg.outputs.version }}" -m "v${{ steps.pkg.outputs.version }}"
-          git push origin "v${{ steps.pkg.outputs.version }}"
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already published, nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Publish to npm
-        if: steps.tag.outputs.exists == 'false'
-        run: npm publish --provenance --access public
+      - uses: actions/download-artifact@v4
+        if: steps.check.outputs.publish == 'true'
+        with:
+          name: npm-tarball
+
+      - name: Publish the verified tarball
+        if: steps.check.outputs.publish == 'true'
+        run: npm publish brmorillo-global-locations-*.tgz --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      - name: Create and push the tag
+        if: steps.check.outputs.publish == 'true'
+        run: |
+          tag="v${{ steps.check.outputs.version }}"
+          if git rev-parse "$tag" >/dev/null 2>&1; then
+            echo "Tag $tag already exists, skipping."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "$tag"
+          git push origin "$tag"
+
       - name: Create GitHub release
-        if: steps.tag.outputs.exists == 'false'
+        if: steps.check.outputs.publish == 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v${{ steps.pkg.outputs.version }}
+          tag_name: v${{ steps.check.outputs.version }}
           generate_release_notes: true
